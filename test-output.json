@@ -1,0 +1,24 @@
+{
+  "merchant": null,
+  "date": null,
+  "transaction_id": null,
+  "total": null,
+  "basket": [
+    {
+      "name": ".                                                       -",
+      "qty": 1.0,
+      "price": 1.0,
+      "category": "other"
+    },
+    {
+      "name": ".                                              a",
+      "qty": 1.0,
+      "price": 7.0,
+      "category": "other"
+    }
+  ],
+  "urls_scored": [],
+  "best_url": "",
+  "ocr_chars": 13619,
+  "recognition_warnings": []
+}

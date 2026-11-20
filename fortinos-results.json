@@ -1,0 +1,24 @@
+{
+  "merchant": null,
+  "date": null,
+  "transaction_id": null,
+  "total": null,
+  "basket": [
+    {
+      "name": "er  ee es",
+      "qty": 1.0,
+      "price": 7.0,
+      "category": "other"
+    },
+    {
+      "name": "EELS",
+      "qty": 1.0,
+      "price": 2.0,
+      "category": "other"
+    }
+  ],
+  "urls_scored": [],
+  "best_url": "",
+  "ocr_chars": 3488,
+  "recognition_warnings": []
+}

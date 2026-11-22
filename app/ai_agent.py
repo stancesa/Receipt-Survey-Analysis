@@ -3,6 +3,7 @@ import random, json
 from typing import List
 from app.llm_client import create_llm_client, get_llm_settings
 from app.schema import ReceiptContext, SurveyQuestion, SurveyAnswers
+from app.knowledge_base import lookup_context
 
 SYSTEM = (
     "You generate realistic survey answers based on a user's shopping trip. "
@@ -27,6 +28,9 @@ def build_prompt(user_profile: dict, receipt: ReceiptContext, questions: List[Su
             meta += f", group={q.group}"
         qlines.append(f"- id={q.question_id} | {q.prompt} [{meta}]")
 
+    knowledge = lookup_context(receipt.merchant, [q.prompt for q in questions])
+    knowledge_block = "\n".join(f"- {fact}" for fact in knowledge) or "No local reference facts found."
+
     return f"""
 User Profile:
 {json.dumps(user_profile, ensure_ascii=False, indent=2)}
@@ -38,6 +42,9 @@ transaction_id: {receipt.transaction_id}
 total: {receipt.total}
 basket:
 {basket_block}
+
+Local reference facts (user-confirmed; use only when relevant):
+{knowledge_block}
 
 Answer these questions appropriately. Keep answers consistent with the basket and merchant.
 If the question is a scale/stars, prefer a positive but realistic rating unless clear issues are implied.

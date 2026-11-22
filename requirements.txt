@@ -5,6 +5,7 @@ pillow
 numpy
 opencv-python-headless
 pytesseract
+qrcode
 playwright
 openai
 langchain

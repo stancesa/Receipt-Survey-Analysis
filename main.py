@@ -13,22 +13,20 @@ Both functions are importable for unit tests and other automation.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import webbrowser
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from app.ocr import extract_text, extract_metadata_and_urls
-from app.ocr_strong import ocr_robust_from_arrays
 from app.receipt_parser import parse_basket
 from app.link_finder import pick_best_survey_url
 from app.utils import load_user_profile
 from app.receipt_vision import extract_receipt_from_image, merge_receipt_context
+from app.receipt_intake import run_receipt_intake
 
 # Optional advanced preprocessing:
 try:
-    from app.preprocess import preprocess_receipt, imwrite_any  # type: ignore
+    from app.preprocess import preprocess_receipt  # type: ignore
     HAS_PREPROCESS = True
 except Exception:
     HAS_PREPROCESS = False
@@ -37,30 +35,26 @@ except Exception:
 def _ocr_with_optional_preprocess(
     image_path: str,
     use_preprocess: bool,
-) -> Tuple[str, List[str]]:
+) -> Tuple[str, List[str], Dict[str, object]]:
     """
     Run OCR, optionally using the advanced preprocessing pipeline.
 
     Returns:
         raw_text: Redacted OCR text.
         qr_urls:  QR candidates detected during preprocessing (may be empty).
+        diagnostics: Image-quality and OCR-selection diagnostics.
     """
     if use_preprocess and HAS_PREPROCESS:
-        pp = preprocess_receipt(image_path)
-        from app.preprocess import imwrite_any
-        import os
-        os.makedirs(".\\debug_out", exist_ok=True)
-        imwrite_any(".\\debug_out\\01_clean.jpg", pp["clean_for_ocr"])
-        imwrite_any(".\\debug_out\\02_binary.jpg", pp["binary_final"])
-        print("DEBUG", type(pp["clean_for_ocr"]), pp["clean_for_ocr"].dtype, pp["clean_for_ocr"].shape)
-        print("DEBUG", type(pp["binary_final"]), pp["binary_final"].dtype, pp["binary_final"].shape)
-        from app.ocr import extract_text_robust
-        raw_text = ocr_robust_from_arrays(pp["clean_for_ocr"], pp["binary_final"])
-        qr_urls = pp.get("qr_candidates", []) or []
+        raw_text, diagnostics = run_receipt_intake(image_path)
+        if diagnostics["needs_review"]:
+            print(f"Image intake review recommended: {diagnostics['quality']['issues']}; "
+                  f"OCR confidence {diagnostics['selected']['mean_confidence']}")
+        qr_urls = diagnostics.get("qr_candidates", []) or []
     else:
         raw_text = extract_text(image_path)  # your simple fallback
         qr_urls = []
-    return raw_text, qr_urls
+        diagnostics = {}
+    return raw_text, qr_urls, diagnostics
 
 
 def analyze_only(
@@ -98,7 +92,7 @@ def analyze_only(
     """
     log = logger.info if logger else print
 
-    raw_text, qr_urls = _ocr_with_optional_preprocess(image_path, use_preprocess)
+    raw_text, qr_urls, intake_diagnostics = _ocr_with_optional_preprocess(image_path, use_preprocess)
 
     receipt_ctx, urls = extract_metadata_and_urls(image_path, raw_text)
     # Merge QR candidates (if any) with text-extracted URLs
@@ -156,6 +150,7 @@ def analyze_only(
         "best_url": best_url,
         "ocr_chars": len(raw_text or ""),
         "recognition_warnings": vision_warnings,
+        "intake": intake_diagnostics,
     }
 
     if dump_json:
@@ -194,7 +189,7 @@ def full_flow(
 
     log = logger.info if logger else print
 
-    raw_text, qr_urls = _ocr_with_optional_preprocess(image_path, use_preprocess)
+    raw_text, qr_urls, intake_diagnostics = _ocr_with_optional_preprocess(image_path, use_preprocess)
 
     receipt_ctx, urls = extract_metadata_and_urls(image_path, raw_text)
     if qr_urls:

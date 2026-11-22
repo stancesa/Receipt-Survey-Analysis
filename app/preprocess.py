@@ -441,10 +441,18 @@ def preprocess_receipt(
     bgr = imread_any(image_path)
     bgr = resize_to_width(bgr, target_w=target_width)
 
+    # Crop/rectify before deskewing. Rotating a full camera photo creates white
+    # triangular borders, which are easily mistaken for receipt paper later.
+    source_quad = None
+    if do_perspective_warp:
+        bgr, source_quad = crop_to_receipt_border(bgr)
+
     gray = to_grayscale(bgr)
 
-    # Step 1: CLAHE to boost local contrast (GENTLE to avoid destroying fine text)
-    cla = apply_clahe(gray, clip=2.0, grid=(8,8))
+    # Lift shadows before local enhancement. High CLAHE settings erased faint
+    # receipt ink in dim regions, so keep it deliberately gentle.
+    shadow_lifted = lift_shadows(gray)
+    cla = apply_clahe(shadow_lifted, clip=1.4, grid=(16, 16))
 
     # Step 2: Denoise
     den = denoise_bilateral(cla)
@@ -452,37 +460,27 @@ def preprocess_receipt(
     # Step 3: Normalize illumination to handle uneven lighting
     illum = normalize_illumination(den, kernel=61)
     
-    # Step 4: Normalize contrast
-    clean = cv2.normalize(illum, None, 0, 255, cv2.NORM_MINMAX)
+    # Step 4: Robust contrast stretch (not a full min/max stretch).
+    clean = _percentile_stretch(illum, low=1.0, high=99.0)
 
     # Step 5: Small rotation correction based on text skew
     ang = estimate_rotation_skew(clean)
     rot = rotate_bound(clean, -ang)
 
-    # Step 6: Binarize for contour detection (used for perspective warp)
+    # Step 6: Binarize only for an optional diagnostic / OCR variant.
     bin_pre = adaptive_binarize(rot, 35, 15)
 
     # Step 7: Perspective warp to get a top-down view
-    quad = None
+    quad = source_quad
     warped = rot.copy()
-    
-    if do_perspective_warp:
-        quad = find_receipt_quad(bin_pre)
-        if quad is not None:
-            try:
-                candidate = warp_receipt(rot, quad)
-            except cv2.error as exc:
-                print(f"Warning: perspective correction failed ({exc}); using the full image")
-            else:
-                if _is_plausible_receipt_crop(rot.shape, candidate.shape):
-                    warped = candidate
-                else:
-                    print("Warning: perspective correction produced an implausible crop; using the full image")
 
     # Step 9: Apply GENTLE sharpening and upscaling
     # REDUCE sharpening amount to avoid artifacts that confuse OCR
     base = unsharp_mask(warped, ksize=5, blur_sigma=1.2, amount=0.6) if do_unsharp else warped
-    base = upscale_min_dimension(base, min_dim=1400)
+    # Thermal receipt glyphs need some enlargement, but excessive scaling makes
+    # Tesseract invent texture from paper grain and shadows.  This target keeps
+    # the cropped Fortinos samples readable without creating a giant page.
+    base = upscale_min_dimension(base, min_dim=700)
     
     # Step 10: Remove long lines/creases if requested
     if do_inpaint_lines:
@@ -502,6 +500,7 @@ def preprocess_receipt(
     return {
         "bgr_resized": bgr,
         "gray": gray,
+        "shadow_lifted": shadow_lifted,
         "clahe": cla,
         "denoise": den,
         "illumination_normalized": illum,
@@ -519,14 +518,92 @@ def preprocess_receipt(
 
 def normalize_illumination(gray: np.ndarray, kernel: int = 61) -> np.ndarray:
     """
-    Estimate and subtract background via morphological opening.
-    kernel: large odd size; larger -> stronger background estimate.
+    Estimate illumination and divide by it instead of subtracting it.
+
+    Division preserves dark ink in a shadow. Subtraction followed by a full
+    min/max stretch is prone to turning dim receipts into black-and-white noise.
     """
     if kernel % 2 == 0:
         kernel += 1
-    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel, kernel))
-    bg = cv2.morphologyEx(gray, cv2.MORPH_OPEN, se)
-    norm = cv2.subtract(gray, bg)
-    # Stretch contrast
-    norm = cv2.normalize(norm, None, 0, 255, cv2.NORM_MINMAX)
-    return norm
+    # A large Gaussian is a smooth illumination field. Morphological opening is
+    # tempting, but on thermal receipts it follows large glyph clusters and
+    # produces the white "bubble" artifacts that destroy words.
+    bg = cv2.GaussianBlur(gray, (kernel, kernel), 0).astype(np.float32)
+    corrected = cv2.divide(gray.astype(np.float32), np.maximum(bg, 48.0), scale=205)
+    return _percentile_stretch(corrected.astype(np.uint8), low=0.5, high=99.5)
+
+
+def _percentile_stretch(gray: np.ndarray, low: float = 1.0, high: float = 99.0) -> np.ndarray:
+    """Stretch useful tonal range without letting a few highlights dominate."""
+    lo, hi = np.percentile(gray, (low, high))
+    if hi - lo < 8:
+        return gray.copy()
+    return np.clip((gray.astype(np.float32) - lo) * 255.0 / (hi - lo), 0, 255).astype(np.uint8)
+
+
+def lift_shadows(gray: np.ndarray, gamma: float = 0.70) -> np.ndarray:
+    """Brighten only darker tones before thresholding; preserves ink edges."""
+    lut = np.array([((i / 255.0) ** gamma) * 255 for i in range(256)], dtype=np.uint8)
+    return cv2.LUT(gray, lut)
+
+
+def crop_to_receipt_border(img: np.ndarray) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """Crop a clear paper boundary, returning the input unchanged when uncertain.
+
+    It only accepts a convex, large quadrilateral; this avoids treating connected
+    text contours as the receipt boundary.
+    """
+    gray = to_grayscale(img) if img.ndim == 3 else img
+    blurred = cv2.GaussianBlur(gray, (7, 7), 0)
+    edges = cv2.Canny(blurred, 35, 110)
+    edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE,
+                             cv2.getStructuringElement(cv2.MORPH_RECT, (13, 13)), iterations=2)
+    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    image_area = gray.shape[0] * gray.shape[1]
+    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
+        contour_area = cv2.contourArea(contour)
+        if contour_area < image_area * 0.35:
+            break
+        x, y, width, height = cv2.boundingRect(contour)
+        # The photographed image border is not a receipt boundary.  Let the
+        # brightness fallback below find the actual paper in this common case.
+        if contour_area > image_area * 0.88 and x <= 3 and y <= 3 and \
+                x + width >= gray.shape[1] - 3 and y + height >= gray.shape[0] - 3:
+            continue
+        approx = cv2.approxPolyDP(contour, 0.02 * cv2.arcLength(contour, True), True)
+        if len(approx) != 4 or not cv2.isContourConvex(approx):
+            continue
+        quad = approx.reshape(4, 2).astype(np.float32)
+        try:
+            candidate = warp_receipt(img, quad)
+        except cv2.error:
+            continue
+        if _is_plausible_receipt_crop(img.shape, candidate.shape):
+            return candidate, quad
+
+    # A photographed receipt often has a weak edge against a textured surface.
+    # In that case its paper is still the largest tall, bright region. This
+    # fallback deliberately uses the original tonal separation rather than text
+    # contours, which avoids cropping around a paragraph of printed ink.
+    paper_gray = cv2.GaussianBlur(gray, (7, 7), 0)
+    otsu_threshold, _ = cv2.threshold(paper_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    # Otsu can include a bright table/wall. Raise the paper threshold modestly
+    # so only the receipt remains, while retaining a usable range for dull paper.
+    paper_threshold = int(np.clip(otsu_threshold + 40, 130, 190))
+    _, paper_mask = cv2.threshold(paper_gray, paper_threshold, 255, cv2.THRESH_BINARY)
+    paper_mask = cv2.morphologyEx(
+        paper_mask, cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (11, 11)), iterations=1,
+    )
+    paper_contours, _ = cv2.findContours(paper_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    candidate_contour = _select_best_contour(paper_contours, gray.shape)
+    if candidate_contour is not None:
+        rect = cv2.minAreaRect(candidate_contour)
+        quad = cv2.boxPoints(rect).astype(np.float32)
+        try:
+            candidate = warp_receipt(img, quad)
+        except cv2.error:
+            candidate = img
+        if _is_plausible_receipt_crop(img.shape, candidate.shape):
+            return candidate, quad
+    return img.copy(), None

@@ -1,4 +1,6 @@
 fastapi
+pydantic>=2,<3
+pycountry>=24.6,<26
 uvicorn
 python-multipart
 pillow

@@ -1,0 +1,185 @@
+{
+  "merchant": null,
+  "date": null,
+  "transaction_id": null,
+  "total": null,
+  "basket": [],
+  "urls_scored": [],
+  "best_url": "",
+  "ocr_chars": 68,
+  "recognition_warnings": [],
+  "intake": {
+    "quality": {
+      "focus": 265.6850847207768,
+      "dark_fraction": 0.10834937971926903,
+      "highlight_fraction": 0.0001995897954489725,
+      "contrast": 61.03475841474116,
+      "usable": true,
+      "issues": []
+    },
+    "receipt_quad_found": true,
+    "skew_angle_deg": 0.0,
+    "qr_candidates": [],
+    "variant_shapes": {
+      "original_upscaled": [
+        1195,
+        900
+      ],
+      "shadow_recovered": [
+        1195,
+        900
+      ],
+      "receipt_rectified": [
+        2562,
+        700
+      ],
+      "shadow_adaptive_binary": [
+        1195,
+        900
+      ],
+      "rectified_adaptive_binary": [
+        2562,
+        700
+      ],
+      "receipt_lower_section": [
+        1793,
+        700
+      ]
+    },
+    "selected": {
+      "variant": "original_upscaled",
+      "psm": 4,
+      "mean_confidence": 83.92,
+      "score": 90.83
+    },
+    "candidates": [
+      {
+        "variant": "original_upscaled",
+        "psm": 4,
+        "mean_confidence": 83.92,
+        "token_count": 13,
+        "score": 90.83
+      },
+      {
+        "variant": "receipt_rectified",
+        "psm": 4,
+        "mean_confidence": 50.73,
+        "token_count": 201,
+        "score": 88.57
+      },
+      {
+        "variant": "receipt_rectified",
+        "psm": 11,
+        "mean_confidence": 50.23,
+        "token_count": 228,
+        "score": 88.29
+      },
+      {
+        "variant": "receipt_rectified",
+        "psm": 6,
+        "mean_confidence": 45.76,
+        "token_count": 274,
+        "score": 83.56
+      },
+      {
+        "variant": "receipt_lower_section",
+        "psm": 6,
+        "mean_confidence": 46.09,
+        "token_count": 197,
+        "score": 76.26
+      },
+      {
+        "variant": "rectified_adaptive_binary",
+        "psm": 11,
+        "mean_confidence": 38.76,
+        "token_count": 346,
+        "score": 76.14
+      },
+      {
+        "variant": "receipt_lower_section",
+        "psm": 11,
+        "mean_confidence": 44.99,
+        "token_count": 199,
+        "score": 74.76
+      },
+      {
+        "variant": "receipt_lower_section",
+        "psm": 4,
+        "mean_confidence": 43.8,
+        "token_count": 191,
+        "score": 73.62
+      },
+      {
+        "variant": "rectified_adaptive_binary",
+        "psm": 4,
+        "mean_confidence": 36.02,
+        "token_count": 324,
+        "score": 73.28
+      },
+      {
+        "variant": "rectified_adaptive_binary",
+        "psm": 6,
+        "mean_confidence": 34.82,
+        "token_count": 364,
+        "score": 72.44
+      },
+      {
+        "variant": "shadow_adaptive_binary",
+        "psm": 11,
+        "mean_confidence": 28.57,
+        "token_count": 284,
+        "score": 65.15
+      },
+      {
+        "variant": "shadow_adaptive_binary",
+        "psm": 4,
+        "mean_confidence": 29.82,
+        "token_count": 71,
+        "score": 64.78
+      },
+      {
+        "variant": "original_upscaled",
+        "psm": 11,
+        "mean_confidence": 42.69,
+        "token_count": 51,
+        "score": 61.8
+      },
+      {
+        "variant": "shadow_recovered",
+        "psm": 11,
+        "mean_confidence": 29.85,
+        "token_count": 331,
+        "score": 58.75
+      },
+      {
+        "variant": "original_upscaled",
+        "psm": 6,
+        "mean_confidence": 35.61,
+        "token_count": 59,
+        "score": 57.09
+      },
+      {
+        "variant": "shadow_recovered",
+        "psm": 6,
+        "mean_confidence": 21.92,
+        "token_count": 246,
+        "score": 50.14
+      },
+      {
+        "variant": "shadow_recovered",
+        "psm": 4,
+        "mean_confidence": 38.17,
+        "token_count": 24,
+        "score": 49.58
+      },
+      {
+        "variant": "shadow_adaptive_binary",
+        "psm": 6,
+        "mean_confidence": 20.03,
+        "token_count": 216,
+        "score": 48.1
+      }
+    ],
+    "needs_review": false
+  }
+}

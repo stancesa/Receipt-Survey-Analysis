@@ -61,6 +61,12 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 data/receipt_knowledge.sqlite3*
+data/receipt_archive.sqlite3*
+/receipts.db
+/receipts.db-journal
+/receipts.db-wal
+/receipts.db-shm
+benchmarks/local/
 
 # Flask stuff:
 instance/

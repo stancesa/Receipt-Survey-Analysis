@@ -156,7 +156,9 @@ def decode_qr_codes(img_bgr: np.ndarray) -> List[str]:
     return urls
 
 _URL_RE = re.compile(
-    r'((?:https?://|www\.)[^\s<>"\)\]]+)', re.IGNORECASE
+    r'(?<![\w@.-])((?:https?://|www\.)[^\s<>"\)\]]+|'
+    r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}'
+    r'(?:[/?#][^\s<>"\)\]]*)?)(?![\w@]|\.\s+[a-z]{2}\b)', re.IGNORECASE
 )
 _MERCHANT_RE = re.compile(r"(?i)\b(?:store|merchant|retailer|company)\s*:\s*(.+)")
 _TXN_RE = re.compile(r"(?i)\b(?:TC|Trans(?:action)?\s*ID)\s*:\s*([A-Za-z0-9\-]+)")
@@ -185,9 +187,7 @@ def extract_metadata_and_urls(image_path: str, raw_text: str) -> Tuple[ReceiptCo
     img_bgr = _load_bgr(image_path)
     qr_urls = decode_qr_codes(img_bgr)
 
-    urls = set(qr_urls)
-    for m in _URL_RE.finditer(raw_text):
-        urls.add(m.group(1).strip().rstrip(").,;"))
+    urls = list(dict.fromkeys(qr_urls + extract_text_urls(raw_text)))
 
     merchant = None
     m = _MERCHANT_RE.search(raw_text)
@@ -209,4 +209,15 @@ def extract_metadata_and_urls(image_path: str, raw_text: str) -> Tuple[ReceiptCo
 
     ctx = ReceiptContext(merchant=merchant, date=date, transaction_id=txn, total=total, basket=[])
 
-    return ctx, list(urls)
+    return ctx, urls
+
+
+def extract_text_urls(raw_text: str) -> List[str]:
+    urls = []
+    for match in _URL_RE.finditer(raw_text):
+        url = match.group(1).rstrip(").,;")
+        if not url.lower().startswith(("http://", "https://")):
+            url = "https://" + url
+        if url not in urls:
+            urls.append(url)
+    return urls

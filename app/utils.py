@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw
 
 EMAIL_RE = re.compile(r'[\w\.-]+@[\w\.-]+\.\w+')
 PHONE_RE = re.compile(r'(?:(?:\+?\d{1,3}[\s-]?)?(?:\(\d{3}\)|\d{3})[\s-]?\d{3}[\s-]?\d{4})')
-PAN_RE = re.compile(r'\b(?:\d[ -]*?){13,19}\b')
+PAN_RE = re.compile(r'(?<!\d)(?:\d[\s-]*){12,}\d(?!\d)')
 ACCT_RE = re.compile(r'(?i)account\s*number\s*[:\-]?\s*\w+')
 LOYALTY_RE = re.compile(r'(?i)\b(loyalty|rewards?|member)\s*[:\-]?\s*\w+')
 

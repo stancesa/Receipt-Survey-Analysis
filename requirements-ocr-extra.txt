@@ -1,0 +1,5 @@
+# Optional local OCR and document input dependencies.
+# Exact deployment pins and model provisioning are addressed in phase 5.
+easyocr>=1.7,<2
+PyMuPDF>=1.24,<2
+pillow-heif>=0.18,<2

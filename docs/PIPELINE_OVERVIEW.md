@@ -47,7 +47,7 @@ Files: [app/ocr.py](../app/ocr.py), [app/ocr_strong.py](../app/ocr_strong.py)
 
 Benefit: Tesseract provides local text extraction; the robust path tries rotations, threshold variants, page segmentation modes, and image tiles.
 
-Limitation: Multi-pass work is slower. Candidate scoring rewards length and receipt-like tokens rather than measured character accuracy, and no confidence threshold rejects poor output.
+Limitation: Multi-pass work is slower. Candidate scoring rewards text coverage and receipt-like tokens rather than measured character accuracy. Low confidence triggers a review recommendation rather than rejecting output.
 
 ### QR, metadata, and URLs
 
@@ -55,7 +55,7 @@ Files: [app/ocr.py](../app/ocr.py), [app/preprocess.py](../app/preprocess.py), [
 
 Benefit: QR decoding can recover survey links that OCR misses; regexes extract likely merchant, date, transaction ID, and total; URL scoring ranks candidates.
 
-Limitation: Regexes and URL keyword scores are heuristic. Links can be missed or misranked, and a positive score does not prove a URL is safe or is a survey.
+Limitation: Regexes and URL keyword/context scores are heuristic. Links can be missed or misranked, and a positive score does not prove a URL is safe or is a survey. Generic QR links without survey hints are shown as candidates but are not automatically selected.
 
 ### Receipt parsing
 
@@ -63,7 +63,7 @@ Files: [app/receipt_parser.py](../app/receipt_parser.py), [app/schema.py](../app
 
 Benefit: Converts recognized lines into typed basket items and assigns a basic category.
 
-Limitation: Regex parsing is format-sensitive; quantity defaults to `1`; category vocabulary is small and English-only; discounts, tax lines, weights, and ambiguous prices are not reconciled against totals.
+Limitation: Regex parsing is format-sensitive and requires a legible two-decimal price; quantity defaults to `1`; category vocabulary is small and English-only; discounts, tax lines, weights, and ambiguous prices are not reconciled against totals. An empty basket means no items were recognized, not that no purchases were made.
 
 ### Vision-language extraction
 

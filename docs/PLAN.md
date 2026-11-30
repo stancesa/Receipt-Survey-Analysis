@@ -1,14 +1,118 @@
 # Local receipt OCR: audit and implementation plan
 
-Status: phase 1 audit; awaiting approval before implementation. This plan is not
-a claim that the requested system is already production-ready.
+Status: the earlier plan was approved and its experimental phase 2 was started.
+The newer ten-phase request has stricter gates and supersedes the earlier phase
+numbering; see the addendum below. Its phase 1 exit has not been met. This plan
+is not a claim that the requested system is already production-ready.
+
+## Ten-phase request addendum (2026-11-29)
+
+The [current audit](AUDIT.md) inventories the existing work. Do not discard it:
+reuse the schema, benchmark helpers, adapters and OCR experiments where they
+meet the new contract. The earlier five-phase plan below remains historical
+context; its numbering and approvals do not establish that a phase of this
+ten-phase request has passed. No large refactor starts without approval.
+
+### Operating gates
+
+- Follow the phases in order. Run focused and applicable regression tests and
+  publish a reproducible benchmark after each phase; commit that phase only
+  after its exit criteria are met. Do not start a later phase when a gate is
+  blocked. Reports must say what was measured and what is unavailable.
+- Phase 1 requires 50 reviewed, labeled receipts and an end-to-end baseline.
+  The existing two unlabeled photos and synthetic fixtures do not satisfy it.
+  The earlier Windows SQLite connection-cleanup failure was fixed during
+  foundation work; it does not by itself satisfy the phase exit.
+- Keep processing local; prohibit hosted model or reputation services unless
+  the operating rule is explicitly changed. Optional external lookups in the
+  request conflict with local-only operation and are excluded by default.
+  Never log or persist full PAN-like strings; automatic redaction is fallible.
+- The user selected local SQLite, retaining originals and JSON until explicit
+  deletion, and requested stitched long receipts alongside the originals.
+  An opt-in version-marked SQLite archive now stores ordered originals and JSON;
+  stitching remains gated by Phase 1. Immutable content means no in-place edits,
+  not indefinite retention. The database is unencrypted; original-image PAN
+  safety depends on explicit user inspection and confirmation.
+- Existing experimental Phase 2 code is prior work, not permission to bypass
+  the new Phase 1 gate. Preserve the legacy flow but do not describe it as a
+  safe human-supervised assistant; it can submit and generate unsupported
+  answers. Avoid running it until the policy controls are implemented.
+
+### Ordered scope and exits
+
+1. **Foundation, schema and evaluation:** extend the reference-compatible
+   Decimal contract with payments, content regions and survey links; add
+   migrated archive tables, a privacy-safe cache, gold labels, SROIE/CORD
+   adapters, requested metrics and a frozen-fixture CI gate. Exit: green tests
+   and a reproducible end-to-end baseline on 50 reviewed receipts.
+2. **Quality and preprocessing:** actionable quality gate, tracked transforms,
+   segmentation, perspective, orientation, deskew, dewarp, shadows and
+   scaling; HEIC/PDF/multiple and long receipts; synthetic degradations.
+   Exit: measured per-operation OCR ablations with reported failures.
+3. **OCR bake-off:** Tesseract, EasyOCR, PaddleOCR and docTR adapters; cached
+   engine/variant results; line alignment and auditable, reconciliation-backed
+   OCR-confusion repairs. Exit: data-selected default and CPU fallback, with
+   accuracy, latency and RAM reported per engine/variant/extractor.
+4. **Structure and content regions:** grounded EN/FR region and column
+   extraction for items, quantities, weights, modifiers, deposits, fees,
+   coupons, returns, taxes and tender. Exit: gold-set line-item F1 and
+   reconciliation baselines.
+5. **Local Qwen adjudication:** hardware-aware local model tier, constrained
+   output, evidence verification, bounded retry, image cross-checking and
+   calibration. Exit: rules-vs-Qwen A/B and measured hallucination rate.
+6. **Itemized archive:** detailed item/region provenance, two-level product
+   taxonomy, merchant lexicon and local-only UPC cache, plus exports and
+   spending queries. Check taxonomy licensing before use. Exit: gold-set name
+   and category accuracy plus the requested exports and queries.
+7. **Survey discovery and headless verification:** extract printed and coded
+   links and invitation metadata; record static, network and isolated Chromium
+   evidence and explicit verdicts. Enforce HTTPS and SSRF controls across
+   redirects and browser requests, block downloads/permissions, and never
+   auto-continue suspicious pages. Exit: labeled link precision/recall and
+   local fixtures covering real-like, expired, phishing-like and redirect cases.
+8. **Merchant learning:** versioned layout fingerprints, reviewed corrections,
+   lexicons and promotion gates, with held-out evaluation and rollback. Exit:
+   measured merchant improvement without regression on other receipts.
+9. **Human-supervised survey assistant:** local mock surveys first, supported
+   question models, receipt/profile-grounded answers, explicit approval and
+   handoff, dry-run, loop/validation controls and auditable session history.
+   No fabricated experience, CAPTCHA solving, stealth or multi-account tricks.
+   Exit: agreed mock completion target, zero submissions bypassing policy,
+   and tested CAPTCHA/login handoff.
+10. **Productization:** local CLI/batch/watch, FastAPI, review UI, queue,
+    configuration, observability, packaging, backup/export and a dedicated
+    security review. Exit: documented setup, tests, benchmark and known limits.
+
+### Decisions and inputs
+
+- Supply or identify at least 50 consented Canadian receipt images and reviewed
+  labels, including the worst captures. Keep private data out of Git and reports.
+- Foundation work is approved. The selected retention policy is until explicit
+  deletion; account separately for backups, journals and filesystem snapshots.
+- Agree numeric targets and denominators for accuracy, reconciliation,
+  hallucination, survey-link precision/recall, mock completion, latency and
+  resource use before the relevant exit gates. Do not invent targets or scores.
+- Confirm target hardware, languages, storage/export locations and the
+  reference JSON compatibility requirements, including Decimal serialization.
+
+### Phase 2 interim progress
+
+The experimental local path now has Pydantic response models, tracked image
+transforms, Tesseract/EasyOCR adapters, line selection, an evaluation harness
+and a synthetic golden response. A two-engine smoke test and an unlabeled
+latency comparison were run; see [the interim report](PHASE2_BENCHMARK.md).
+Optional cardinal orientation, deskew, perspective and simple multi-receipt
+segmentation are experimental, not accuracy-validated. Dewarp, complete
+per-step ablation, comprehensive fixture coverage and labeled accuracy
+evaluation remain open. Phase 2 has not passed its acceptance gate.
 
 ## Contract and decisions needed
 
-- The reference JSON was not included: the request contains
-  `[PASTE REFERENCE JSON]`. Supply it before the external schema is frozen;
-  otherwise exact base keys, nesting, nullability, and compatibility cannot be
-  verified. Phase 2 starts with an approved contract and golden example.
+- The reference JSON was provided with approval. Preserve its top-level keys,
+  receipt keys, item keys (including `unitPrice`), nested source-location
+  quadrilaterals, and nullable values. The approved plan proposes decimal
+  strings instead of JSON numeric money to avoid binary rounding; clients
+  expecting numeric values will need to accommodate this representation.
 - Confirm a representative, consented labeled corpus and the target deployment
   hardware, operating systems, languages, and acceptable latency. Existing
   examples are too few to set defensible accuracy, calibration, or latency
@@ -133,9 +237,9 @@ per-item field paths in the schema and golden files.
 
 ## Phases and acceptance gates
 
-**1. Audit and plan (current).** Document the real implementation, baseline,
-risks, and decisions. Commit only the approved-scope plan; wait for approval
-and the missing reference JSON before starting larger changes.
+**1. Audit and plan (completed).** Document the real implementation, baseline,
+risks, and decisions. Commit the plan and obtain approval and the reference JSON
+before starting larger changes.
 
 **2. Schema, preprocessing, OCR ensemble and evaluation.** Establish the
 approved contract and golden schema test; implement ingestion, tracked

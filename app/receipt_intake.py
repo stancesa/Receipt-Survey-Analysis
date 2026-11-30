@@ -127,14 +127,17 @@ def _ocr_data(image: np.ndarray, config: str) -> dict[str, list[Any]]:
     # The overlap prevents text at a tile boundary from being cut in half. The
     # duplicate words are less harmful than omitting a total or a survey URL.
     overlap = min(180, max_tile_height // 8)
-    merged: dict[str, list[Any]] = {"text": [], "conf": []}
+    merged: dict[str, list[Any]] = {
+        "text": [], "conf": [], "block_num": [], "par_num": [], "line_num": [], "page_num": []
+    }
     top = 0
     while top < height:
         bottom = min(height, top + max_tile_height)
         data = pytesseract.image_to_data(image[top:bottom], config=config, lang="eng",
                                          output_type=pytesseract.Output.DICT)
-        merged["text"].extend(data["text"])
-        merged["conf"].extend(data["conf"])
+        for key in ("text", "conf", "block_num", "par_num", "line_num"):
+            merged[key].extend(data[key])
+        merged["page_num"].extend([top] * len(data["text"]))
         if bottom == height:
             break
         top = bottom - overlap
@@ -145,8 +148,12 @@ def _ocr_candidate(name: str, image: np.ndarray, psm: int) -> OcrCandidate:
     config = f"--oem 1 --psm {psm} -c preserve_interword_spaces=1"
     data = _ocr_data(image, config)
     tokens: list[str] = []
+    lines: dict[tuple[int, int, int, int], list[str]] = {}
     confidences: list[float] = []
-    for token, confidence in zip(data["text"], data["conf"]):
+    for token, confidence, page, block, paragraph, line in zip(
+        data["text"], data["conf"], data["page_num"], data["block_num"],
+        data["par_num"], data["line_num"],
+    ):
         token = token.strip()
         try:
             confidence_value = float(confidence)
@@ -155,13 +162,14 @@ def _ocr_candidate(name: str, image: np.ndarray, psm: int) -> OcrCandidate:
         if token and confidence_value >= 0:
             tokens.append(token)
             confidences.append(confidence_value)
-    text = " ".join(tokens)
+            lines.setdefault((page, block, paragraph, line), []).append(token)
+    text = "\n".join(" ".join(words) for words in lines.values())
     mean_confidence = float(np.mean(confidences)) if confidences else 0.0
     # Reward receipt-bearing signals, but confidence remains the primary metric.
     lower = text.lower()
     receipt_signals = sum(word in lower for word in ("total", "tax", "receipt", "transaction", "www", "http"))
     digit_ratio = sum(char.isdigit() for char in text) / max(len(text), 1)
-    score = mean_confidence + min(len(tokens), 80) * 0.35 + receipt_signals * 8 + min(digit_ratio, 0.25) * 20
+    score = mean_confidence + min(len(tokens), 80) * 0.7 + receipt_signals * 8 + min(digit_ratio, 0.25) * 20
     return OcrCandidate(name, psm, text, mean_confidence, len(tokens), score)
 
 
@@ -173,7 +181,9 @@ def run_receipt_intake(image_path: str) -> tuple[str, dict[str, Any]]:
     """Run the complete intake process and return redacted text plus diagnostics."""
     quality, variants, diagnostics = build_ocr_variants(image_path)
     candidates = _run_ocr_ensemble(variants)
-    best = max(candidates, key=lambda candidate: candidate.score, default=OcrCandidate("none", 0, "", 0, 0, 0))
+    full_page_candidates = [candidate for candidate in candidates if candidate.variant != "receipt_lower_section"]
+    best = max(full_page_candidates, key=lambda candidate: candidate.score,
+               default=OcrCandidate("none", 0, "", 0, 0, 0))
     diagnostics["selected"] = {
         "variant": best.variant,
         "psm": best.psm,
@@ -186,5 +196,5 @@ def run_receipt_intake(image_path: str) -> tuple[str, dict[str, Any]]:
          "token_count": candidate.token_count, "score": round(candidate.score, 2)}
         for candidate in sorted(candidates, key=lambda candidate: candidate.score, reverse=True)
     ]
-    diagnostics["needs_review"] = bool(quality.issues or best.mean_confidence < 45 or best.token_count < 6)
+    diagnostics["needs_review"] = bool(quality.issues or best.mean_confidence < 60 or best.token_count < 6)
     return redact_sensitive_info(best.text), diagnostics

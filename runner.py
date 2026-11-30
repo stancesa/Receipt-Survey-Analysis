@@ -18,10 +18,13 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
 import main as pipeline
+from app.receipt_archive import MAX_IMAGE_BYTES, create_receipt, initialize_archive
+from app.utils import redact_sensitive_info
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -44,6 +47,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dump-json", type=Path, help="Write a JSON summary to this path")
     p.add_argument("--open-url", action="store_true",
                    help="Open best URL in default browser (analyze mode)")
+    p.add_argument("--archive-db", type=Path,
+                   help="Opt in to storing JSON and the original image in a local SQLite archive (analyze mode)")
+    p.add_argument("--confirm-no-pan", action="store_true",
+                   help="Confirm the original image contains no full card number")
 
     # Shared
     ocr_mode = p.add_mutually_exclusive_group()
@@ -77,6 +84,12 @@ def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
 
+    if args.archive_db and (not args.analyze or not args.confirm_no_pan):
+        parser.error("--archive-db requires --analyze and --confirm-no-pan")
+    if args.confirm_no_pan and not args.archive_db:
+        parser.error("--confirm-no-pan requires --archive-db")
+    if args.archive_db and (args.vision or args.open_url or args.dump_json):
+        parser.error("--archive-db cannot be combined with --vision, --open-url or --dump-json")
     image_path = args.image
     if not os.path.exists(image_path):
         parser.error(f"Image not found: {image_path}")
@@ -84,7 +97,7 @@ def main() -> None:
     logger = _configure_logging(args.log_level)
 
     if args.analyze:
-        pipeline.analyze_only(
+        result = pipeline.analyze_only(
             image_path=image_path,
             use_preprocess=args.use_preprocess,
             use_vision=args.vision,
@@ -95,6 +108,17 @@ def main() -> None:
             open_url=args.open_url,
             logger=logger,
         )
+        if args.archive_db:
+            try:
+                with open(image_path, "rb") as source:
+                    original = source.read(MAX_IMAGE_BYTES + 1)
+                initialize_archive(args.archive_db)
+                receipt_id = create_receipt(args.archive_db, result, [original],
+                                            confirmed_no_full_pan=args.confirm_no_pan)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                logger.error("Archive failed: %s", redact_sensitive_info(str(exc)))
+                sys.exit(1)
+            logger.info("Archived receipt ID: %s", receipt_id)
     else:
         # Default to full flow if neither --analyze nor --full specified
         pipeline.full_flow(

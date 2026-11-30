@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Iterable
 
@@ -19,7 +20,7 @@ def connect(path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 
 def initialize(path: str | Path = DEFAULT_DB_PATH) -> None:
-    with connect(path) as conn:
+    with closing(connect(path)) as conn, conn:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS merchant_rules (
                 id INTEGER PRIMARY KEY, merchant TEXT NOT NULL, ocr_hint TEXT NOT NULL,
@@ -40,7 +41,7 @@ def initialize(path: str | Path = DEFAULT_DB_PATH) -> None:
 def add_merchant_rule(merchant: str, ocr_hint: str, canonical_name: str, note: str = "",
                       path: str | Path = DEFAULT_DB_PATH) -> None:
     initialize(path)
-    with connect(path) as conn:
+    with closing(connect(path)) as conn, conn:
         conn.execute("""INSERT INTO merchant_rules(merchant, ocr_hint, canonical_name, note)
                         VALUES (?, ?, ?, ?) ON CONFLICT(merchant, ocr_hint) DO UPDATE SET
                         canonical_name=excluded.canonical_name, note=excluded.note""",
@@ -51,7 +52,7 @@ def add_merchant_rule(merchant: str, ocr_hint: str, canonical_name: str, note: s
 
 def add_survey_fact(merchant: str, topic: str, fact: str, path: str | Path = DEFAULT_DB_PATH) -> None:
     initialize(path)
-    with connect(path) as conn:
+    with closing(connect(path)) as conn, conn:
         conn.execute("INSERT OR IGNORE INTO survey_facts(merchant, topic, fact) VALUES (?, ?, ?)",
                      (merchant.strip(), topic.strip(), fact.strip()))
         conn.execute("INSERT INTO knowledge_search(kind, merchant, content, source_id) VALUES (?, ?, ?, ?)",
@@ -67,7 +68,7 @@ def lookup_context(merchant: str | None, queries: Iterable[str], limit: int = 6,
     if not terms:
         return []
     try:
-        with connect(path) as conn:
+        with closing(connect(path)) as conn, conn:
             rows = conn.execute("""SELECT kind, content FROM knowledge_search
                 WHERE knowledge_search MATCH ? AND merchant = ?
                 ORDER BY bm25(knowledge_search) LIMIT ?""", (" OR ".join(terms), merchant, limit)).fetchall()

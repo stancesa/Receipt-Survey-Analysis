@@ -20,7 +20,7 @@ from typing import Dict, List, Optional, Tuple
 from app.ocr import extract_text, extract_metadata_and_urls
 from app.receipt_parser import parse_basket
 from app.link_finder import pick_best_survey_url
-from app.utils import load_user_profile
+from app.utils import load_user_profile, redact_sensitive_info
 from app.receipt_vision import extract_receipt_from_image, merge_receipt_context
 from app.receipt_intake import run_receipt_intake
 
@@ -90,14 +90,16 @@ def analyze_only(
           "best_url": str|None, "ocr_chars": int
         }
     """
-    log = logger.info if logger else print
+    output = logger.info if logger else print
+    def log(message: str) -> None:
+        output(redact_sensitive_info(message))
 
     raw_text, qr_urls, intake_diagnostics = _ocr_with_optional_preprocess(image_path, use_preprocess)
 
     receipt_ctx, urls = extract_metadata_and_urls(image_path, raw_text)
     # Merge QR candidates (if any) with text-extracted URLs
     if qr_urls:
-        urls = list({*urls, *qr_urls})
+        urls = list(dict.fromkeys(urls + qr_urls))
 
     receipt_ctx.basket = parse_basket(raw_text)
     vision_warnings: List[str] = []
@@ -110,7 +112,13 @@ def analyze_only(
         except Exception as exc:
             vision_warnings.append(f"Vision analysis failed; OCR results retained: {exc}")
 
-    best_url, scored = pick_best_survey_url(urls)
+    best_url, scored = pick_best_survey_url(urls, raw_text)
+    if not receipt_ctx.basket:
+        vision_warnings.append("No purchase items recognized; check that item lines are visible and legible.")
+    if scored and not best_url:
+        vision_warnings.append("No survey URL could be identified confidently; review the URL candidates.")
+    elif not scored:
+        vision_warnings.append("No URL candidates recognized; review the receipt image.")
 
     if print_text:
         log("\n=== OCR TEXT (redacted) ===\n")
@@ -187,13 +195,15 @@ def full_flow(
     from app.schema import SurveyAnswers
     from app.browser import run_survey
 
-    log = logger.info if logger else print
+    output = logger.info if logger else print
+    def log(message: str) -> None:
+        output(redact_sensitive_info(message))
 
     raw_text, qr_urls, intake_diagnostics = _ocr_with_optional_preprocess(image_path, use_preprocess)
 
     receipt_ctx, urls = extract_metadata_and_urls(image_path, raw_text)
     if qr_urls:
-        urls = list({*urls, *qr_urls})
+        urls = list(dict.fromkeys(urls + qr_urls))
     receipt_ctx.basket = parse_basket(raw_text)
     if use_vision:
         try:
@@ -206,7 +216,9 @@ def full_flow(
         except Exception as exc:
             log(f"Vision analysis failed; continuing with OCR results: {exc}")
 
-    best_url, scored = pick_best_survey_url(urls)
+    if not receipt_ctx.basket:
+        log("Recognition warning: No purchase items recognized; check that item lines are visible and legible.")
+    best_url, scored = pick_best_survey_url(urls, raw_text)
     if not best_url:
         log("No likely survey URL found.")
         log(f"All candidates: {scored}")

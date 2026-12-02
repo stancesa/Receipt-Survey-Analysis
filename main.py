@@ -23,11 +23,7 @@ from app.ocr import extract_identifier_candidates, extract_text, extract_metadat
 from app.receipt_parser import parse_basket
 from app.link_finder import pick_best_survey_url
 from app.utils import load_user_profile, redact_sensitive_info
-from app.receipt_vision import (
-    extract_receipt_details, extract_receipt_from_image, merge_receipt_context, require_local_ollama,
-    transcribe_receipt_image,
-)
-from app.receipt_intake import run_receipt_intake
+from app.receipt_vision import extract_receipt_from_image, merge_receipt_context
 
 # Optional advanced preprocessing:
 try:
@@ -50,12 +46,11 @@ def _ocr_with_optional_preprocess(
         diagnostics: Image-quality and OCR-selection diagnostics.
     """
     if use_preprocess and HAS_PREPROCESS:
-        raw_text, diagnostics = run_receipt_intake(image_path)
-        if diagnostics["needs_review"]:
-            issues = diagnostics["quality"]["issues"] or ("low OCR confidence or too little text",)
-            print(f"Image intake review recommended: {issues}; "
-                  f"OCR confidence {diagnostics['selected']['mean_confidence']}")
-        qr_urls = diagnostics.get("qr_candidates", []) or []
+        pp = preprocess_receipt(image_path)
+        raw_text = redact_sensitive_info(
+            ocr_robust_from_arrays(pp["clean_for_ocr"], pp["binary_final"])
+        )
+        qr_urls = pp.get("qr_candidates", []) or []
     else:
         raw_text = extract_text(image_path)  # your simple fallback
         qr_urls = []

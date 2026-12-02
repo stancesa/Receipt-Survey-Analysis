@@ -45,90 +45,34 @@ transaction IDs are not used unless they match a labeled OCR candidate.
 
 The full survey workflow also requires a configured LLM and `data/user_profile.json`. Review its generated answers and browser behavior before relying on survey submission.
 
-## Local receipt archive (experimental)
+## Independent OCR comparison
 
-SQLite stores an analysis JSON object with its original PNG/JPEG bytes locally,
-without a database server. Archiving is opt-in. Before archiving, inspect the
-original image and confirm it contains **no full card number**; OCR cannot
-guarantee that. The archive rejects PAN-like strings in JSON, but detection is
-fallible. Other personal information may still be present.
+The optional receipt lab supports PaddleOCR with UVDoc correction, GLM-OCR through
+Transformers, OpenOCR, and PARSeq through docTR. It retains each engine's evidence
+and compares original/corrected images without entering the survey workflow.
+Use Python 3.11+ and a separate environment for each engine profile; see the
+[installation and evaluation guide](docs/RECEIPT_OCR_REVIEW.md#running-the-comparison).
 
-Choose a private, access-controlled local folder outside cloud-synchronized
-directories. SQLite does not encrypt this database; use an encrypted volume
-where appropriate. The following creates a directory under local app data:
-
-```powershell
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ReceiptAnalyzer"
-python runner.py ".\path\to\receipt.jpg" --analyze --archive-db "$env:LOCALAPPDATA\ReceiptAnalyzer\receipts.sqlite3" --confirm-no-pan
+```sh
+python -m pip install -r requirements/ocr-paddle.txt
+python -m app.receipt_lab receipt.jpg --engines tesseract paddle --correction uvdoc
 ```
 
-The command prints the receipt ID. `--confirm-no-pan` is your confirmation,
-not automatic image verification. The CLI currently archives one image per
-receipt. To keep archive runs local and prevent a separate unchecked JSON
-write, `--archive-db` cannot be combined with `--vision`, `--open-url`, or
-`--dump-json`. The Python API can store multiple ordered originals under one ID:
+DocRes is deferred because a suitable pip package was not verified. Fusion and
+learning from reviewed corrections are roadmap work, not implemented training.
 
-```python
-from app.receipt_archive import create_receipt, delete_receipt, get_receipt, initialize_archive
-
-initialize_archive(database_path)
-receipt_id = create_receipt(database_path, analysis_json, original_image_bytes,
-                            confirmed_no_full_pan=True)
-result, originals = get_receipt(database_path, receipt_id)
-# When no longer needed:
-delete_receipt(database_path, receipt_id)
-```
-
-`original_image_bytes` is a list of PNG/JPEG byte strings. Originals are stored
-unchanged and keyed by SHA-256; duplicates share storage and retrieval checks
-their hashes. Long-receipt stitching is not implemented. Originals and JSON
-are kept until explicitly deleted. SQLite secure deletion is enabled, but
-backups, journals, filesystem snapshots and storage hardware can retain
-copies; manage those separately. The archive has no encryption, review UI,
-automatic retention, or completed migration framework yet.
-
-## Local knowledge base
-
-`app.knowledge_base` provides a private SQLite foundation for user-confirmed merchant aliases, OCR corrections, and survey facts. It is queried by the local LLM before it answers survey questions, but receipt images and raw OCR text are never saved automatically. The default database is `data/receipt_knowledge.sqlite3` and is excluded from Git.
-
-Add only facts you have reviewed, for example:
-
-```python
-from app.knowledge_base import add_merchant_rule, add_survey_fact
-
-add_merchant_rule("Fortinos", "PCO", "PC Optimum", "Loyalty-program label")
-add_survey_fact("Fortinos", "parking", "The lot is underground",)
-```
-
-## Experimental structured OCR foundation
-
-Phase 2 provides an independent local OCR entry point; it does not yet extract
-merchant fields, items, or totals. Its response is always marked for review.
-It is not a production-ready replacement for the survey workflow.
-
-```powershell
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-ocr-extra.txt
-python -c "import easyocr; easyocr.Reader(['en'], gpu=False, download_enabled=True, verbose=False)"
-python receipt_ocr_cli.py ".\path\to\receipt.jpg" --engines ensemble
-```
-
-The explicit EasyOCR setup command downloads English weights once. Processing
-uses local weights only and does not download models. Tesseract must be
-installed separately and available on `PATH`. Optional PDF and HEIC input uses
-PyMuPDF and pillow-heif from the extra requirements. `--orientation`,
-`--deskew`, `--rectify`, and `--detect-receipts` enable experimental geometric
-steps; none is enabled by default. Segmentation can miss or crop receipts and
-dewarping is not yet available. Output OCR text is redacted, but OCR-based redaction is fallible;
-do not treat original images or results as safe for public sharing.
-
-See the [labeling instructions](benchmarks/README.md) and
-[interim benchmark](docs/PHASE2_BENCHMARK.md). Confidence is uncalibrated;
-the Pydantic response serializes decimal monetary values as JSON strings.
+For long receipts, `--engines glm-receipt --correction paper` isolates the sheet
+and adds a bottom-section recognition pass. See the [Fortinos evaluation](docs/FORTINOS_OCR_EVALUATION.md)
+for measured accuracy, remaining errors and installation instructions. This option
+is available in the comparison CLI; it does not change the survey runner.
 
 ## Documentation
 
-- [Technology stack and project layout](docs/TECH_STACK.md)
+- [Technical stack, accuracy methodology, alternatives and missing components](docs/TECHNICAL_STACK.md)
+- [External project comparison and receipt-system design proposal](docs/RECEIPT_DESIGN_REVIEW.md)
+- [Receipt OCR review, package decisions, and learning roadmap](docs/RECEIPT_OCR_REVIEW.md)
+- [Fortinos receipt evaluation and reproduction](docs/FORTINOS_OCR_EVALUATION.md)
+
 - [Documentation index](docs/README.md)
 - [Pipeline overview, file map, benefits, and limitations](docs/PIPELINE_OVERVIEW.md)
 - [Model, photo capture, privacy, and SQL guidance](docs/SETUP_AND_CAPTURE.md)

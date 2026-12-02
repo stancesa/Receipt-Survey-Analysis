@@ -1,0 +1,2 @@
+-r ocr-base.txt
+openocr-python==0.1.5

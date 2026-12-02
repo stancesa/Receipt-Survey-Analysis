@@ -1,0 +1,3 @@
+# Optional paper isolation for Tesseract/GLM environments.
+# Paddle/OpenOCR/docTR profiles already provide cv2; do not install a second wheel.
+opencv-python-headless>=4.10,<5

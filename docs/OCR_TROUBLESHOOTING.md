@@ -6,7 +6,7 @@
 python runner.py ".\path\to\receipt.jpg" --analyze --print-text --print-basket
 ```
 
-The default path uses advanced preprocessing and multi-pass Tesseract OCR. `--fast-ocr` disables that path. Historical debug images are retained in `examples/legacy-output/debug_out/`; the current intake does not write those files on each run. Perspective correction is discarded when it produces an implausibly narrow, oversized, or extreme-aspect crop; in that case OCR uses the full rotated image rather than a guessed contour crop.
+The default path uses advanced preprocessing and multi-pass Tesseract OCR. `--fast-ocr` disables that path. The legacy CLI no longer writes debug images implicitly. To inspect its intermediates, call `preprocess_receipt` and save `clean_for_ocr` and `binary_final` explicitly. The [receipt lab](RECEIPT_OCR_REVIEW.md) saves original/UVDoc variants in a new per-run directory. Perspective correction is discarded when it produces an implausibly narrow, oversized, or extreme-aspect crop; in that case OCR uses the full rotated image rather than a guessed contour crop.
 
 ## Diagnose the Output
 
@@ -27,7 +27,7 @@ The default path uses advanced preprocessing and multi-pass Tesseract OCR. `--fa
 
 - Perspective correction, cropping, and OCR selection are heuristic; no confidence threshold currently rejects poor results.
 - The basket parser is regex-based, defaults quantity to one, and has a small fixed category vocabulary.
-- Sensitive-text redaction is applied by basic OCR, but not to the robust OCR result or the image sent to a vision endpoint.
-- Existing `tests/` entries are scripts rather than a complete automated regression suite. There is no labeled benchmark corpus.
+- Sensitive-text redaction is applied by basic and robust legacy OCR. Images sent to a vision endpoint are unredacted; the receipt lab explicitly retains unredacted local evidence.
+- The automated suite covers adapters, failure handling, metrics and legacy smoke checks, but there is no human-labeled benchmark corpus.
 
 See [pipeline overview](PIPELINE_OVERVIEW.md) for the module-level responsibilities and limits.

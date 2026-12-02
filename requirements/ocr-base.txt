@@ -1,0 +1,4 @@
+# Minimal receipt lab dependencies; choose ONE engine profile per environment.
+pillow>=10.1,<13
+numpy>=1.26,<2.4
+pytesseract>=0.3.13,<0.4

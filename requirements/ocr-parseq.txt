@@ -1,0 +1,3 @@
+-r ocr-base.txt
+# PARSeq is a recognition architecture in docTR, not the unrelated PyPI parseq.
+python-doctr==1.2.0

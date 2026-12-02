@@ -1,17 +1,12 @@
-import tempfile
-import unittest
-from pathlib import Path
-
 import cv2
+import numpy as np
 import qrcode
 
 from app.ocr import decode_qr_codes
 
 
-class TestQrDecoding(unittest.TestCase):
-    def test_decodes_generated_qr_code(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "survey.png"
-            qrcode.make("storeopinion.ca").save(path)
-            decoded = decode_qr_codes(cv2.imread(str(path)))
-        self.assertIn("storeopinion.ca", decoded)
+def test_qr_decodes_receipt_url():
+    url = "https://storeopinion.ca"
+    image = qrcode.make(url).convert("RGB")
+    bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+    assert url in decode_qr_codes(bgr)

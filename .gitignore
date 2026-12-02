@@ -216,3 +216,8 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Local receipt evidence, labels, and downloaded model checkpoints
+ocr_runs/
+receipt_data/
+model_weights/

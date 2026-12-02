@@ -1,0 +1,4 @@
+-r ocr-base.txt
+opencv-python-headless>=4.10,<5
+pytest>=8,<10
+qrcode>=8,<9

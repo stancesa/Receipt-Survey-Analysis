@@ -1,19 +1,14 @@
-# test_tesseract.py
-import tempfile
-import unittest
-from pathlib import Path
+import shutil
 
-import pytesseract
+import pytest
 from PIL import Image, ImageDraw
+import pytesseract
 
 
-class TestTesseractInstallation(unittest.TestCase):
-    def test_reads_known_text(self):
-        image = Image.new("RGB", (600, 120), "white")
-        ImageDraw.Draw(image).text((10, 40), "Store: Metro #123 Total 12.99", fill="black")
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "receipt.png"
-            image.save(path)
-            text = pytesseract.image_to_string(Image.open(path), config="--psm 6")
-        self.assertIn("Metro", text)
-        self.assertIn("Total", text)
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract executable not installed")
+def test_tesseract_recognizes_synthetic_receipt():
+    image = Image.new("RGB", (800, 160), "white")
+    ImageDraw.Draw(image).text((20, 40), "Store: Metro Total 12.99", fill="black", font_size=36)
+    text = pytesseract.image_to_string(image, config="--psm 6")
+    assert "Metro" in text
+    assert "12.99" in text

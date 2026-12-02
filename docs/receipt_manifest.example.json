@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "path_base": "repository root",
+  "receipts": [
+    {
+      "receipt_id": "example-r001",
+      "capture_id": "example-r001-folded",
+      "image": "receipt_data/images/r001-folded.jpg",
+      "transcript": "receipt_data/transcripts/r001.txt",
+      "merchant_family": "to-label",
+      "difficulty": ["fold", "perspective"],
+      "split": "unassigned",
+      "review_status": "unreviewed",
+      "reviewer": null,
+      "source_and_permission": "record before use",
+      "fields": {"merchant": null, "date": null, "currency": null, "subtotal": null, "tax": null, "total": null},
+      "items": [],
+      "regions": [],
+      "notes": "Template only. Paired captures and all derived crops share receipt_id and split. Money labels should be decimal strings."
+    }
+  ]
+}

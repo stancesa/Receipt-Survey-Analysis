@@ -34,7 +34,7 @@ security certification or an accuracy claim.
 - After the connection fix and archive tests, the same discovery command ran
   56 tests successfully. A synthetic image also passed a real OCR-to-SQLite
   CLI round trip. These are functional checks, not a labeled accuracy benchmark.
-- [`debug_out/result.json`](../debug_out/result.json) is an earlier legacy
+- [`examples/legacy-output/debug_out/result.json`](../examples/legacy-output/debug_out/result.json) is an earlier legacy
   output, not ground truth or the experimental schema. Its empty basket does
   not establish that no items were purchased.
 - Current behavior conflicts with the requested local-only, human-supervised

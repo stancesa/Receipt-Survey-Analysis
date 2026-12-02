@@ -31,7 +31,7 @@ Files: [main.py](../main.py)
 
 Benefit: Centralizes analyze-only and full survey flows, and combines QR candidates with text-extracted URLs.
 
-Limitation: Preprocessing writes to a fixed debug-output directory. Vision errors are logged and OCR continues, so callers should inspect recognition warnings.
+Limitation: Vision errors are logged and OCR continues, so callers should inspect recognition warnings.
 
 ### Image preprocessing
 
@@ -71,7 +71,12 @@ Files: [app/receipt_vision.py](../app/receipt_vision.py), [app/llm_client.py](..
 
 Benefit: Optional Qwen or another OpenAI-compatible vision model can inspect the image and OCR text together, fill missing scalar fields, and report disagreements.
 
-Limitation: Model output can be wrong or incomplete. OCR values win conflicts, and a non-empty OCR basket wins even if vision may be better. The image is sent unredacted to the configured endpoint; local Ollama avoids a hosted provider but not local retention.
+Limitation: Model output can be wrong or incomplete. Nonempty vision fields and
+baskets generally take precedence; transaction IDs require matching labeled OCR.
+Detailed local vision keeps conflicting item groups separate and exposes URLs
+only as unverified candidates. `--vision-transcribe` provides a separate
+unverified transcription without replacing Tesseract text or feeding parsed
+fields. Images are sent unredacted to the configured endpoint.
 
 ### Survey answer generation
 
@@ -95,7 +100,7 @@ Files: [app/schema.py](../app/schema.py), [app/utils.py](../app/utils.py), `util
 
 Benefit: Dataclasses keep receipt/question data consistent; helper modules provide image/file checks, logging, timing, and sensitive-text patterns.
 
-Limitation: `utils/ocr_utils.py` is a separate Tesseract helper, not the primary OCR path. Text redaction is applied by basic OCR, but the robust OCR result and image sent to vision are not redacted by that function.
+Limitation: `utils/ocr_utils.py` is a separate Tesseract helper, not the primary OCR path. OCR text is redacted by pattern matching, which is fallible; images sent to vision are not redacted.
 
 ### Tests and fixtures
 
@@ -103,7 +108,7 @@ Files: `tests/`
 
 Benefit: Contains small examples for Tesseract, QR decoding, and URL ranking.
 
-Limitation: Current test files are scripts, not a collected automated regression suite. There is no labeled receipt corpus or field-level accuracy benchmark.
+Limitation: The collected `unittest` suite does not establish accuracy on a diverse reviewed receipt corpus.
 
 ## Module Directory
 
@@ -123,7 +128,8 @@ app/
   schema.py               Receipt, basket, question, and answer dataclasses
   utils.py                Profile loading and sensitive-text redaction
 utils/                    Supporting image, file, OCR, logging, and timing helpers
-tests/                    Current script-based checks and sample images
+tests/                    Automated tests, fixtures, and sample images
+examples/legacy-output/   Historical outputs, not ground truth
 docs/                     Active setup, architecture, and troubleshooting docs
 ```
 

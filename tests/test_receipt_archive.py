@@ -111,12 +111,24 @@ class TestReceiptArchive(unittest.TestCase):
     def test_archive_rejects_external_vision_browser_and_separate_json_options(self):
         import runner
 
-        for option in (["--vision"], ["--open-url"], ["--dump-json", "unused.json"]):
+        for option in (["--vision"], ["--vision-transcribe"], ["--open-url"], ["--dump-json", "unused.json"]):
             args = ["runner.py", "unused.png", "--analyze", "--archive-db", "unused.sqlite3",
                     "--confirm-no-pan"] + option
             with self.subTest(option=option), patch("sys.argv", args), \
                  patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
                 runner.main()
+
+    def test_cli_dispatches_local_transcription(self):
+        import runner
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "receipt.png"
+            source.write_bytes(image_bytes("white", "PNG"))
+            args = ["runner.py", str(source), "--analyze", "--vision-transcribe"]
+            with patch("sys.argv", args), patch("runner.pipeline.require_local_ollama"), \
+                 patch("runner.pipeline.analyze_only", return_value={}) as analyze:
+                runner.main()
+        self.assertTrue(analyze.call_args.kwargs["use_vision_transcription"])
 
 
 if __name__ == "__main__":

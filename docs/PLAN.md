@@ -156,7 +156,8 @@ no collected test. Tesseract's installation test passed in this environment.
 No labeled accuracy or latency benchmark was run; do not treat historical
 confidence figures as benchmark scores.
 
-The checkout already has a modified `fortinos-results.json`; leave it untouched.
+The historical `fortinos-results.json` was retained under
+`examples/legacy-output/`; its contents were not changed during organization.
 Existing receipt images and outputs can contain sensitive data: do not copy them
 into reports, logs, or new public fixtures without review.
 

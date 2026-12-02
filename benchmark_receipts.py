@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
+import os
 import platform
 import statistics
 import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.receipt_evaluation import field_counts, item_counts, quad_iou, text_errors
 from app.receipt_ocr import EasyOcrEngine, EngineUnavailable, OcrEngine, TesseractEngine
@@ -173,6 +177,152 @@ def format_report(results: list[tuple[str, dict[str, Any] | None]]) -> str:
     return "\n".join(lines)
 
 
+def _survey_urls_match(reference: str, actual: str) -> bool:
+    has_scheme = "://" in reference
+    expected = urlsplit(reference if has_scheme else "https://" + reference)
+    observed = urlsplit(actual)
+    return bool(expected.hostname and observed.hostname
+                and (not has_scheme or expected.scheme == observed.scheme)
+                and expected.netloc.lower() == observed.netloc.lower()
+                and (expected.path or "/") == (observed.path or "/")
+                and expected.query == observed.query and expected.fragment == observed.fragment)
+
+
+def benchmark_runner(samples: list[tuple[Path, dict[str, Any]]], *, vision: bool = False,
+                     vision_detail: bool = False, score_text: bool = False,
+                     vision_transcribe: bool = False) -> dict[str, Any]:
+    """Measure reviewed fields against the existing analysis CLI."""
+    from main import analyze_only
+
+    fields: dict[str, list[int]] = {}
+    items = [0, 0, 0]
+    item_samples = 0
+    partial_samples = 0
+    text_counts = [0, 0, 0, 0]
+    vision_text_counts = [0, 0, 0, 0]
+    text_samples = 0
+
+    class QuietLogger:
+        def info(self, _: str) -> None:
+            pass
+
+    for path, annotation in samples:
+        expected = annotation.get("fields")
+        if not isinstance(expected, dict):
+            raise ValueError("Each runner annotation must contain a fields object")
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = analyze_only(str(path), use_vision=vision, use_vision_detail=vision_detail,
+                                  use_vision_transcription=vision_transcribe,
+                                  include_ocr_text=score_text,
+                                  logger=QuietLogger())
+        if vision and any(str(w).startswith("Vision analysis failed;") for w in result["recognition_warnings"]):
+            raise RuntimeError("Vision analysis failed; check the local model and endpoint")
+        if vision_detail and any(str(w).startswith("Detailed vision failed;")
+                                 for w in result["recognition_warnings"]):
+            raise RuntimeError("Detailed vision failed; check the local model and endpoint")
+        if vision_transcribe and any(str(w).startswith("Local vision transcription failed:")
+                                     for w in result["recognition_warnings"]):
+            raise RuntimeError("Local vision transcription failed; check the local model and endpoint")
+        if vision_detail and any("Detailed vision returned incomplete tile responses" in str(w)
+                                 for w in result["recognition_warnings"]):
+            partial_samples += 1
+        reference_text = annotation.get("ocr_text")
+        if score_text and reference_text is not None:
+            if not isinstance(reference_text, str) or not isinstance(result.get("ocr_text"), str):
+                raise ValueError("Reviewed and predicted OCR text must be strings")
+            for index, count in enumerate(text_errors(reference_text, result["ocr_text"])):
+                text_counts[index] += count
+            if vision_transcribe:
+                vision_text = result.get("vision_transcription")
+                if not isinstance(vision_text, str):
+                    raise ValueError("Predicted vision transcription must be a string")
+                for index, count in enumerate(text_errors(reference_text, vision_text)):
+                    vision_text_counts[index] += count
+            text_samples += 1
+
+        candidates = result["identifier_candidates"]
+        for label, output in (
+            ("merchant_name", "merchant"), ("date_printed", "date"),
+            ("total", "total"), ("survey_url", "best_url"),
+            ("store_id", "store_id"), ("receipt_id", "receipt_id"),
+            ("transaction_id", "transaction_id"), ("register_id", "register_id"),
+            ("terminal_id", "terminal_id"),
+        ):
+            reference = expected.get(label)
+            if reference is None or reference == "[REDACTED]":
+                continue
+            actual = result.get(output)
+            if output.endswith("_id") and output != "transaction_id":
+                values = {candidate["value"] for candidate in candidates if candidate["type"] == output}
+                actual = next(iter(values)) if len(values) == 1 else None
+            if label == "survey_url":
+                exact = _survey_urls_match(str(reference), str(actual)) if actual else False
+            else:
+                exact = field_counts(label, reference, actual if actual != "" else None)[3]
+            if label == "date_printed" and not exact and expected.get("date") is not None:
+                exact = field_counts("date", expected["date"], actual if actual != "" else None)[3]
+            stats = fields.setdefault(label, [0, 0])
+            stats[0] += int(exact)
+            stats[1] += 1
+            if label == "survey_url" and vision_detail:
+                candidate_stats = fields.setdefault("survey_url_in_vision_candidates", [0, 0])
+                candidate_stats[0] += int(any(_survey_urls_match(str(reference), url)
+                                              for url in result["vision_url_candidates"]))
+                candidate_stats[1] += 1
+
+        reference_items = expected.get("items")
+        if reference_items is not None:
+            if not isinstance(reference_items, list):
+                raise ValueError("Annotated items must be an array")
+            ground_truth = []
+            for item in reference_items:
+                if (not isinstance(item, dict) or not item.get("printed_name")
+                        or item.get("line_total") is None):
+                    raise ValueError("Each annotated item needs a reviewed printed_name and line_total")
+                ground_truth.append({"description": item["printed_name"], "amount": item["line_total"]})
+            prediction = [{"description": item["name"], "amount": item["price"]}
+                          for item in result["basket"]]
+            for index, count in enumerate(item_counts(ground_truth, prediction)):
+                items[index] += count
+            item_samples += 1
+    return {"samples": len(samples), "fields": fields, "items": items, "item_samples": item_samples,
+            "partial_samples": partial_samples, "text_counts": text_counts, "text_samples": text_samples,
+            "text_scored": score_text, "vision_text_counts": vision_text_counts,
+            "vision_transcribe": vision_transcribe}
+
+
+def format_runner_report(stats: dict[str, Any], *, vision: bool, vision_detail: bool = False) -> str:
+    mode = "OCR + local detailed vision" if vision_detail else "OCR + local vision" if vision else "OCR only"
+    if stats["vision_transcribe"]:
+        mode = "OCR + local vision transcription" if not vision else mode + " + local vision transcription"
+    lines = [
+        "# Runner analysis benchmark",
+        "",
+        f"Mode: {mode}; samples: {stats['samples']}.",
+        "Only supported, non-null reviewed fields are scored; null and redacted identifiers are not scored.",
+        "No receipt content or filenames are included in this report.",
+        "",
+    ]
+    for name, (correct, count) in sorted(stats["fields"].items()):
+        lines.append(f"- {name}: exact {_rate(correct, count)} ({correct}/{count}).")
+    if vision_detail:
+        lines.append(f"- Incomplete tile responses: {stats['partial_samples']} receipt(s).")
+    if stats["text_scored"]:
+        ce, cl, we, wl = stats["text_counts"]
+        lines.append(f"- Tesseract OCR text: CER {_rate(ce, cl)}, WER {_rate(we, wl)} "
+                     f"(labeled receipts={stats['text_samples']}). Vision does not change this text.")
+        if stats["vision_transcribe"]:
+            ce, cl, we, wl = stats["vision_text_counts"]
+            lines.append(f"- Unverified local vision transcription: CER {_rate(ce, cl)}, "
+                         f"WER {_rate(we, wl)} (labeled receipts={stats['text_samples']}).")
+    tp, fp, fn = stats["items"]
+    lines.append(f"- Items: precision {_rate(tp, tp + fp)}, recall {_rate(tp, tp + fn)}, "
+                 f"F1 {_rate(2 * tp, 2 * tp + fp + fn)} "
+                 f"(TP={tp}, FP={fp}, FN={fn}; labeled receipts={stats['item_samples']}).")
+    lines.extend(["", "Results are not representative without a diverse reviewed corpus.", ""])
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -181,7 +331,56 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="Write an aggregate Markdown report")
     parser.add_argument("--geometry-ablations", action="store_true",
                         help="Also test perspective crop, cardinal orientation and deskew separately")
+    parser.add_argument("--runner-analysis", action="store_true",
+                        help="Benchmark runner.py analysis against reviewed transcription fields")
+    parser.add_argument("--vision", action="store_true",
+                        help="Include local Ollama vision with --runner-analysis")
+    parser.add_argument("--vision-detail", action="store_true",
+                        help="Include detailed local vision with --runner-analysis --vision")
+    parser.add_argument("--runner-text", action="store_true",
+                        help="Also score runner Tesseract text against reviewed OCR text")
+    parser.add_argument("--vision-transcribe", action="store_true",
+                        help="Also score a local Ollama transcription (requires --runner-analysis --runner-text)")
+    parser.add_argument("--image-root", type=Path,
+                        help="Base for image paths in runner labels (default: current directory)")
     args = parser.parse_args()
+    if args.vision_detail and (not args.runner_analysis or not args.vision):
+        parser.error("--vision-detail requires --runner-analysis and --vision")
+    if args.runner_text and not args.runner_analysis:
+        parser.error("--runner-text requires --runner-analysis")
+    if args.vision_transcribe and (not args.runner_analysis or not args.runner_text):
+        parser.error("--vision-transcribe requires --runner-analysis and --runner-text")
+    if args.runner_analysis:
+        if not args.labels or args.geometry_ablations:
+            parser.error("--runner-analysis requires --labels and cannot use --geometry-ablations")
+        if args.vision or args.vision_transcribe:
+            base_url = os.getenv("LLM_BASE_URL", "")
+            try:
+                endpoint = urlsplit(base_url)
+                local_ollama = (endpoint.scheme == "http" and endpoint.hostname in ("localhost", "127.0.0.1", "::1")
+                                and endpoint.port == 11434 and not endpoint.username and not endpoint.password)
+            except ValueError:
+                local_ollama = False
+            if not local_ollama:
+                parser.error("Vision benchmarking requires LLM_BASE_URL to point to local Ollama on port 11434")
+        samples = []
+        for label in args.labels:
+            data = json.loads(label.read_text(encoding="utf-8"))
+            if data.get("schema_version") != 1 or not data.get("image"):
+                parser.error("Each annotation must have schema_version 1 and a nonempty image path")
+            samples.append(((args.image_root or Path.cwd()) / data["image"], data))
+        report = format_runner_report(
+            benchmark_runner(samples, vision=args.vision, vision_detail=args.vision_detail,
+                             score_text=args.runner_text, vision_transcribe=args.vision_transcribe),
+            vision=args.vision, vision_detail=args.vision_detail,
+        )
+        if args.output:
+            args.output.write_text(report, encoding="utf-8")
+        else:
+            print(report)
+        return 0
+    if args.vision or args.image_root:
+        parser.error("--vision and --image-root require --runner-analysis")
     samples = [(path, {}) for path in args.images or []]
     for label in args.labels or []:
         data = json.loads(label.read_text(encoding="utf-8"))

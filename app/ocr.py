@@ -161,9 +161,58 @@ _URL_RE = re.compile(
     r'(?:[/?#][^\s<>"\)\]]*)?)(?![\w@]|\.\s+[a-z]{2}\b)', re.IGNORECASE
 )
 _MERCHANT_RE = re.compile(r"(?i)\b(?:store|merchant|retailer|company)\s*:\s*(.+)")
-_TXN_RE = re.compile(r"(?i)\b(?:TC|Trans(?:action)?\s*ID)\s*:\s*([A-Za-z0-9\-]+)")
 _DATE_RE = re.compile(r"(?i)(\d{2,4}[/-]\d{1,2}[/-]\d{1,2})")
 _TOTAL_RE = re.compile(r"(?i)\btotal\s*\$?\s*([0-9]+\.[0-9]{2})")
+_IDENTIFIER_RE = re.compile(
+    r"(?i)^\s*(?P<label>"
+    r"(?:store|location|receipt|transaction|trans|terminal|register)\s*(?:id\b|number\b|no\.?(?=\s|:|#)|#)"
+    r"|(?:survey|invitation|entry)\s*(?:code\b|id\b|number\b|#)|code\b|tc\b"
+    r")\s*[:#]?\s*(?P<value>.*?)\s*$"
+)
+
+
+def extract_identifier_candidates(raw_text: str) -> list[dict[str, str | None]]:
+    """Find explicitly labeled identifiers without exposing redacted values."""
+    lines = redact_sensitive_info(raw_text).splitlines()
+    candidates: list[dict[str, str | None]] = []
+    for index, line in enumerate(lines):
+        match = _IDENTIFIER_RE.fullmatch(line)
+        if not match:
+            continue
+        label = match.group("label").lower()
+        if label == "code":
+            context = " ".join(lines[max(0, index - 6):index + 7]).lower()
+            if not any(hint in context for hint in ("survey", "feedback", "tell us", "how we did")):
+                continue
+        if label.startswith(("transaction", "trans", "tc")):
+            kind = "transaction_id"
+        elif label.startswith("store"):
+            kind = "store_id"
+        elif label.startswith("location"):
+            kind = "location_id"
+        elif label.startswith("receipt"):
+            kind = "receipt_id"
+        elif label.startswith("terminal"):
+            kind = "terminal_id"
+        elif label.startswith("register"):
+            kind = "register_id"
+        elif label == "code":
+            kind = "survey_code"
+        else:
+            prefix = label.split()[0]
+            suffix = "code" if "code" in label else "id" if "id" in label else "number"
+            kind = f"{prefix}_{suffix}"
+        value = match.group("value")
+        if "[REDACTED_" in value:
+            candidate = {"type": kind, "value": None, "status": "withheld"}
+        elif (len(value) <= 64 and re.search(r"\d", value)
+              and re.fullmatch(r"(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*|[0-9]+(?:[ -][0-9]+)+)", value)):
+            candidate = {"type": kind, "value": value, "status": "needs_review"}
+        else:
+            continue
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return candidates
 
 def extract_text(image_path: str) -> str:
     img_bgr = _load_bgr(image_path)
@@ -193,9 +242,12 @@ def extract_metadata_and_urls(image_path: str, raw_text: str) -> Tuple[ReceiptCo
     m = _MERCHANT_RE.search(raw_text)
     if m: merchant = m.group(1).strip()
 
-    txn = None
-    m = _TXN_RE.search(raw_text)
-    if m: txn = m.group(1).strip()
+    transaction_candidates = [
+        candidate for candidate in extract_identifier_candidates(raw_text)
+        if candidate["type"] == "transaction_id"
+    ]
+    transaction_ids = {candidate["value"] for candidate in transaction_candidates}
+    txn = next(iter(transaction_ids)) if len(transaction_ids) == 1 else None
 
     date = None
     m = _DATE_RE.search(raw_text)

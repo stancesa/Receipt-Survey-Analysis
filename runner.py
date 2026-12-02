@@ -36,7 +36,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("image", help="Path to receipt image")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--analyze", action="store_true",
-                      help="Analyze only (no LLM, no browser autofill)")
+                      help="Analyze only (no browser autofill; vision is optional)")
     mode.add_argument("--full", action="store_true",
                       help="Full flow (LLM + browser autofill). Default if neither is set.")
 
@@ -61,6 +61,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.set_defaults(use_preprocess=True)
     p.add_argument("--vision", action="store_true",
                    help="Supplement OCR with a configured vision-language model")
+    p.add_argument("--vision-detail", action="store_true",
+                   help="Analyze overlapping receipt regions with local Ollama (requires --analyze --vision)")
+    p.add_argument("--vision-transcribe", action="store_true",
+                   help="Print a separate unverified local Ollama transcription (requires --analyze)")
     p.add_argument("--log-level", default="INFO",
                    choices=["DEBUG", "INFO", "WARNING", "ERROR"],
                    help="Console log level (default: INFO)")
@@ -84,12 +88,21 @@ def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
 
+    if args.vision_detail and (not args.analyze or not args.vision):
+        parser.error("--vision-detail requires --analyze and --vision")
+    if args.vision_transcribe and not args.analyze:
+        parser.error("--vision-transcribe requires --analyze")
     if args.archive_db and (not args.analyze or not args.confirm_no_pan):
         parser.error("--archive-db requires --analyze and --confirm-no-pan")
     if args.confirm_no_pan and not args.archive_db:
         parser.error("--confirm-no-pan requires --archive-db")
-    if args.archive_db and (args.vision or args.open_url or args.dump_json):
-        parser.error("--archive-db cannot be combined with --vision, --open-url or --dump-json")
+    if args.archive_db and (args.vision or args.vision_transcribe or args.open_url or args.dump_json):
+        parser.error("--archive-db cannot be combined with vision, --open-url or --dump-json")
+    if args.vision_transcribe:
+        try:
+            pipeline.require_local_ollama()
+        except (ValueError, RuntimeError) as exc:
+            parser.error(str(exc))
     image_path = args.image
     if not os.path.exists(image_path):
         parser.error(f"Image not found: {image_path}")
@@ -101,6 +114,8 @@ def main() -> None:
             image_path=image_path,
             use_preprocess=args.use_preprocess,
             use_vision=args.vision,
+            use_vision_detail=args.vision_detail,
+            use_vision_transcription=args.vision_transcribe,
             print_text=args.print_text,
             print_basket=args.print_basket,
             print_urls=args.print_urls,

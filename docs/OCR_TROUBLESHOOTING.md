@@ -6,7 +6,7 @@
 python runner.py ".\path\to\receipt.jpg" --analyze --print-text --print-basket
 ```
 
-The default path uses advanced preprocessing and multi-pass Tesseract OCR. `--fast-ocr` disables that path. Preprocessing writes `debug_out/01_clean.jpg` and `debug_out/02_binary.jpg`; these filenames are reused on each run. Perspective correction is discarded when it produces an implausibly narrow, oversized, or extreme-aspect crop; in that case OCR uses the full rotated image rather than a guessed contour crop.
+The default path uses advanced preprocessing and multi-pass Tesseract OCR. `--fast-ocr` disables that path. Historical debug images are retained in `examples/legacy-output/debug_out/`; the current intake does not write those files on each run. Perspective correction is discarded when it produces an implausibly narrow, oversized, or extreme-aspect crop; in that case OCR uses the full rotated image rather than a guessed contour crop.
 
 ## Diagnose the Output
 

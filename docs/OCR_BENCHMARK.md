@@ -1,8 +1,20 @@
 # Receipt OCR benchmark
 
 This benchmark uses the two Fortinos photographs in `tests/sample images/` with
-Tesseract 5.3.4. It is a diagnostic benchmark, not a ground-truth accuracy
-claim: the repository does not yet contain hand-transcribed reference text.
+Tesseract 5.3.4. The following historical observations were not compared with
+ground-truth text.
+
+## Reviewed transcription baseline
+
+On the later local transcription of the wide Fortinos photo, the default
+runner's normalized Tesseract output measured character error rate 0.541 and
+word error rate 0.811. This is one receipt, not a general accuracy estimate.
+With `qwen2.5vl:3b` on CPU, the separate local vision transcription measured
+0.280 character error and 0.302 word error on the same photo. Its transcription
+is unverified and can invent or omit text; it is not used for structured fields
+or URL selection. The benchmark guide documents how to reproduce both scores
+without printing receipt content. Local detailed vision previously recovered
+the reviewed items and a survey URL candidate on this photo.
 
 ## Five improvement iterations
 
@@ -52,6 +64,7 @@ Binarization*, Pattern Recognition, 2000.
 
 ## Next measurement step
 
-Add a reviewed transcription for each sample and compute character error rate,
-word error rate, and field-level precision/recall per variant. That turns future
-preprocessing changes into reproducible improvements rather than visual tuning.
+Add reviewed transcriptions for diverse samples and compare character error
+rate, word error rate, and field-level precision/recall across variants. That
+turns future preprocessing changes into reproducible improvements rather than
+visual tuning.

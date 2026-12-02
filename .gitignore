@@ -67,6 +67,10 @@ data/receipt_archive.sqlite3*
 /receipts.db-wal
 /receipts.db-shm
 benchmarks/local/
+benchmarks/transcribed receipts/
+/debug_out/
+/fortinos-results.json
+/test-output.json
 
 # Flask stuff:
 instance/
